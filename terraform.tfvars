@@ -1,0 +1,5 @@
+aws_region    = "us-east-1"
+vpc_a_cidr    = "10.10.0.0/16"
+vpc_b_cidr    = "10.20.0.0/16"
+subnet_a_cidr = "10.10.1.0/24"
+subnet_b_cidr = "10.20.1.0/24"
