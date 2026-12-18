@@ -4,3 +4,6 @@
 *.tfplan
 crash.log
 *.tfvars.json
+
+# Local backups
+*.tf.backup
