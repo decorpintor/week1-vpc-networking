@@ -47,4 +47,4 @@ jobs:
           directory: .
           framework: terraform
           quiet: true
-          soft_fail: true # Learning mode: findings are reported but do not fail CI.
+          soft_fail: false # Learning mode: findings are reported but do not fail CI.
