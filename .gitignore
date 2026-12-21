@@ -7,3 +7,6 @@ crash.log
 
 # Local backups
 *.tf.backup
+
+# CI security scan logs
+terraform-security-scan.log
