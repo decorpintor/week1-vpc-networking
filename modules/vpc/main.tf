@@ -1,24 +1,39 @@
 # ==========================================================
 # WEEK 1 - ADVANCED AWS VPC NETWORKING
-# Reusable Terraform VPC Module
+# Reusable Secure VPC Module
 #
-# Resources:
+# Creates:
 # 1. AWS VPC
 # 2. Private Subnet
 # 3. Restricted Default Security Group
-# 4. CloudWatch Log Group
-# 5. IAM Role for VPC Flow Logs
-# 6. IAM Policy for CloudWatch Logs Delivery
-# 7. VPC Flow Logs
+# 4. Customer-Managed KMS Key
+# 5. KMS Alias
+# 6. Encrypted CloudWatch Log Group
+# 7. IAM Role for VPC Flow Logs
+# 8. IAM Policy for Log Delivery
+# 9. VPC Flow Logs
 #
-# Checkov:
-# CKV2_AWS_11 - Enable VPC Flow Logs
-# CKV2_AWS_12 - Restrict Default Security Group
+# Security controls:
+# CKV2_AWS_11 - VPC Flow Logs
+# CKV2_AWS_12 - Default Security Group
+# CKV_AWS_158 - CloudWatch KMS Encryption
+# CKV_AWS_338 - CloudWatch Log Retention
 # ==========================================================
 
 
 # ----------------------------------------------------------
-# 1. CREATE AWS VPC
+# 1. AWS ACCOUNT AND REGION INFORMATION
+# ----------------------------------------------------------
+
+data "aws_caller_identity" "current" {}
+
+data "aws_region" "current" {}
+
+data "aws_partition" "current" {}
+
+
+# ----------------------------------------------------------
+# 2. CREATE AWS VPC
 # ----------------------------------------------------------
 
 resource "aws_vpc" "this" {
@@ -34,7 +49,7 @@ resource "aws_vpc" "this" {
 
 
 # ----------------------------------------------------------
-# 2. CREATE PRIVATE SUBNET
+# 3. CREATE PRIVATE SUBNET
 # ----------------------------------------------------------
 
 resource "aws_subnet" "private" {
@@ -50,7 +65,7 @@ resource "aws_subnet" "private" {
 
 
 # ----------------------------------------------------------
-# 3. RESTRICT DEFAULT SECURITY GROUP
+# 4. RESTRICT DEFAULT SECURITY GROUP
 # Checkov: CKV2_AWS_12
 # ----------------------------------------------------------
 
@@ -67,14 +82,95 @@ resource "aws_default_security_group" "restricted" {
 
 
 # ----------------------------------------------------------
-# 4. CREATE CLOUDWATCH LOG GROUP
-# Stores VPC Flow Logs for 7 days
+# 5. DEFINE CLOUDWATCH LOG GROUP NAME
+# ----------------------------------------------------------
+
+locals {
+  flow_log_group_name = "/aws/vpc/flowlogs/${var.vpc_name}"
+}
+
+
+# ----------------------------------------------------------
+# 6. CUSTOMER-MANAGED KMS KEY
+# ----------------------------------------------------------
+
+resource "aws_kms_key" "cloudwatch" {
+  description = "KMS key for ${var.vpc_name} VPC Flow Logs"
+
+  enable_key_rotation = true
+
+  deletion_window_in_days = 30
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+
+    Statement = [
+      {
+        Sid    = "EnableAccountAdministration"
+        Effect = "Allow"
+
+        Principal = {
+          AWS = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:root"
+        }
+
+        Action   = "kms:*"
+        Resource = "*"
+      },
+      {
+        Sid    = "AllowCloudWatchLogs"
+        Effect = "Allow"
+
+        Principal = {
+          Service = "logs.${data.aws_region.current.name}.amazonaws.com"
+        }
+
+        Action = [
+          "kms:Encrypt",
+          "kms:Decrypt",
+          "kms:ReEncrypt*",
+          "kms:GenerateDataKey*",
+          "kms:DescribeKey"
+        ]
+
+        Resource = "*"
+
+        Condition = {
+          ArnEquals = {
+            "kms:EncryptionContext:aws:logs:arn" = "arn:${data.aws_partition.current.partition}:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:log-group:${local.flow_log_group_name}"
+          }
+        }
+      }
+    ]
+  })
+
+  tags = {
+    Name = "${var.vpc_name}-CloudWatch-KMS"
+  }
+}
+
+
+# ----------------------------------------------------------
+# 7. CREATE KMS ALIAS
+# ----------------------------------------------------------
+
+resource "aws_kms_alias" "cloudwatch" {
+  name = "alias/${lower(var.vpc_name)}-flowlogs"
+
+  target_key_id = aws_kms_key.cloudwatch.key_id
+}
+
+
+# ----------------------------------------------------------
+# 8. CREATE ENCRYPTED CLOUDWATCH LOG GROUP
+# Checkov: CKV_AWS_158 and CKV_AWS_338
 # ----------------------------------------------------------
 
 resource "aws_cloudwatch_log_group" "vpc_flow_logs" {
-  name = "/aws/vpc/flowlogs/${var.vpc_name}"
+  name = local.flow_log_group_name
 
-  retention_in_days = 7
+  retention_in_days = 365
+
+  kms_key_id = aws_kms_key.cloudwatch.arn
 
   tags = {
     Name = "${var.vpc_name}-Flow-Logs"
@@ -83,7 +179,7 @@ resource "aws_cloudwatch_log_group" "vpc_flow_logs" {
 
 
 # ----------------------------------------------------------
-# 5. CREATE IAM ROLE FOR VPC FLOW LOGS
+# 9. IAM ROLE FOR VPC FLOW LOGS
 # ----------------------------------------------------------
 
 resource "aws_iam_role" "vpc_flow_logs" {
@@ -94,6 +190,7 @@ resource "aws_iam_role" "vpc_flow_logs" {
 
     Statement = [
       {
+        Sid    = "AllowVPCFlowLogsService"
         Effect = "Allow"
 
         Principal = {
@@ -112,7 +209,7 @@ resource "aws_iam_role" "vpc_flow_logs" {
 
 
 # ----------------------------------------------------------
-# 6. IAM POLICY FOR CLOUDWATCH LOG DELIVERY
+# 10. IAM POLICY FOR CLOUDWATCH LOG DELIVERY
 # ----------------------------------------------------------
 
 resource "aws_iam_role_policy" "vpc_flow_logs" {
@@ -125,18 +222,26 @@ resource "aws_iam_role_policy" "vpc_flow_logs" {
 
     Statement = [
       {
+        Sid    = "AllowLogStreamDelivery"
         Effect = "Allow"
 
         Action = [
           "logs:CreateLogStream",
           "logs:PutLogEvents",
-          "logs:DescribeLogGroups",
           "logs:DescribeLogStreams"
         ]
 
-        Resource = [
-          "${aws_cloudwatch_log_group.vpc_flow_logs.arn}:*"
+        Resource = "${aws_cloudwatch_log_group.vpc_flow_logs.arn}:*"
+      },
+      {
+        Sid    = "AllowDescribeLogGroups"
+        Effect = "Allow"
+
+        Action = [
+          "logs:DescribeLogGroups"
         ]
+
+        Resource = "*"
       }
     ]
   })
@@ -144,7 +249,7 @@ resource "aws_iam_role_policy" "vpc_flow_logs" {
 
 
 # ----------------------------------------------------------
-# 7. ENABLE VPC FLOW LOGS
+# 11. ENABLE VPC FLOW LOGS
 # Checkov: CKV2_AWS_11
 # ----------------------------------------------------------
 
