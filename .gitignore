@@ -4,3 +4,9 @@
 *.tfplan
 crash.log
 *.tfvars.json
+
+# Local backups
+*.tf.backup
+
+# CI security scan logs
+terraform-security-scan.log
