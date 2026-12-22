@@ -1,50 +1,90 @@
 name: Terraform CI
 
+# ==========================================================
+# WORKFLOW TRIGGERS
+# ==========================================================
+
 on:
   push:
     branches:
       - main
       - feature/terraform-modules
+      - feature/terraform-hardening
+
   pull_request:
     branches:
       - main
+
   workflow_dispatch:
+
+# ==========================================================
+# SECURITY PERMISSIONS
+# ==========================================================
 
 permissions:
   contents: read
 
+# ==========================================================
+# JOBS
+# ==========================================================
+
 jobs:
+
+  # --------------------------------------------------------
+  # JOB 1: TERRAFORM VALIDATION
+  # --------------------------------------------------------
+
   terraform:
     name: Terraform Format and Validate
+
     runs-on: ubuntu-latest
+
     env:
       TF_IN_AUTOMATION: "true"
       TF_INPUT: "false"
+
     steps:
+
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
+      - name: Validate VPC CIDR Configuration
+        run: python3 scripts/validate_cidrs.py
+
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.17.3"
           terraform_wrapper: false
+
       - name: Check Terraform Formatting
         run: terraform fmt -check -recursive
+
       - name: Initialize Terraform
         run: terraform init -backend=false -lockfile=readonly
+
       - name: Validate Terraform
         run: terraform validate -no-color
 
+
+  # --------------------------------------------------------
+  # JOB 2: CHECKOV SECURITY SCANNING
+  # --------------------------------------------------------
+
   checkov:
     name: Checkov Security Scan
+
     runs-on: ubuntu-latest
+
     steps:
+
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
       - name: Run Checkov
         uses: bridgecrewio/checkov-action@v12
         with:
           directory: .
           framework: terraform
           quiet: true
-          soft_fail: false # Learning mode: findings are reported but do not fail CI.
+          soft_fail: false
