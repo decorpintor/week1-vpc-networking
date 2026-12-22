@@ -42,3 +42,50 @@ terraform destroy
 
 Terraform state may contain sensitive infrastructure metadata; do not commit it to Git.
 # week1-vpc-networking
+AWS Advanced VPC Networking | Terraform | GitHub Actions | Checkov
+
+Project Overview
+
+A modular Infrastructure as Code project that defines two private AWS VPC networks connected through VPC peering.
+
+Architecture
+VPC-A: 10.10.0.0/16
+VPC-B: 10.20.0.0/16
+One private subnet per VPC
+Bidirectional VPC peering routes
+VPC Flow Logs with CloudWatch integration
+Customer-managed KMS encryption
+Technologies
+Terraform 1.17.3
+AWS Provider 5.100.0
+GitHub Actions
+Checkov
+Python
+Git
+Ubuntu WSL2
+Security Controls
+Restricted default security groups
+VPC Flow Logs
+365-day CloudWatch log retention
+KMS encryption
+Automated security checks
+Validation Results
+Terraform configuration validated
+57 Checkov checks passed
+0 security findings in the latest verified scan
+GitHub Actions CI successful
+Local routing simulation completed
+Deployment Status
+
+Not deployed to AWS.
+
+Terraform validation and static security scanning were performed without an AWS account.
+
+The local Linux networking lab demonstrated bidirectional routing and deliberate return-route failure recovery.
+
+Future Improvements
+AWS deployment and connectivity testing
+Terraform automated tests
+VPC endpoint configuration
+Transit Gateway integration
+Network monitoring enhancements

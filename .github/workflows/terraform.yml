@@ -16,6 +16,8 @@ permissions:
 jobs:
   terraform:
     name: Terraform Format and Validate
+          - name: Validate VPC CIDR Configuration
+        run: python3 scripts/validate_cidrs.py
     runs-on: ubuntu-latest
     env:
       TF_IN_AUTOMATION: "true"
@@ -40,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Run Checkov
         uses: bridgecrewio/checkov-action@v12
         with:
@@ -48,3 +50,15 @@ jobs:
           framework: terraform
           quiet: true
           soft_fail: false # Learning mode: findings are reported but do not fail CI.
+on:
+  push:
+    branches:
+      - main
+      - feature/terraform-modules
+      - feature/terraform-hardening
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
